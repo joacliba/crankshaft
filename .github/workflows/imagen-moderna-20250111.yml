@@ -185,6 +185,9 @@ jobs:
             sudo install -m 644 moderno/btbridge/$f.service $R/etc/systemd/system/
             sudo ln -sf /etc/systemd/system/$f.service $R/etc/systemd/system/multi-user.target.wants/$f.service
           done
+          # soxr-hq resampling of the Bluetooth stream starves the Pi 3 CPU: audible crackles
+          sudo sed -i 's/^resample-method.*/resample-method = speex-float-1/' $R/etc/pulse/daemon.conf
+          grep -q '^resample-method' $R/etc/pulse/daemon.conf || echo 'resample-method = speex-float-1' | sudo tee -a $R/etc/pulse/daemon.conf
           df -h $R
 
           # Boot partition: no plymouth splash, new wallpapers.

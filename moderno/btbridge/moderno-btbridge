@@ -3,7 +3,7 @@
 # sends all sound to the car's Bluetooth receiver (SORTIDA=bt) or to its own jack (SORTIDA=jack),
 # and gives calls the USB microphone.
 CONF=/boot/crankshaft/btbridge.conf
-BRIDGE=0 SORTIDA=jack BT_NAME="" BRIDGE_NAME="" BRIDGE_MAC=""
+BRIDGE=0 SORTIDA=jack WIFI=0 BT_NAME="" BRIDGE_NAME="" BRIDGE_MAC=""
 [ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
 [ "$BRIDGE" = 1 ] || exit 0
 SORTIDA=$(echo "$SORTIDA" | tr A-Z a-z)
@@ -12,6 +12,8 @@ log() { logger -t btbridge "$*"; echo "btbridge: $*"; }
 
 # The BCM43438 sends call (SCO) audio to its PCM pins by default: route it over HCI for PulseAudio.
 hcitool cmd 0x3f 0x1c 0x01 0x02 0x00 0x01 0x01 > /dev/null 2>&1 || log "SCO routing command failed"
+# BCM43438: Wi-Fi and Bluetooth share one radio; Wi-Fi activity breaks up A2DP audio
+[ "$WIFI" = 0 ] && rfkill block wifi && log "Wi-Fi off"
 if [ "$SORTIDA" = jack ]; then
     BRIDGE_NAME="" BRIDGE_MAC=""
     # old bcm2835 driver: one card, route control 3 = 1 picks the jack over HDMI
