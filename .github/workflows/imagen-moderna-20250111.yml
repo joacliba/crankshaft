@@ -199,6 +199,12 @@ jobs:
             sudo sed -i -E 's/^BR_NIGHT=([0-5]?[0-9])$/BR_NIGHT=120/' /mnt/boot/crankshaft/crankshaft_env.sh
           fi
           sudo cp img-out/wallpaper.png img-out/wallpaper-night.png /mnt/boot/crankshaft/
+          # Owner's defaults: screen turned 180 degrees, DPI 120, music and call audio off in Android Auto
+          # (they go over the phone's Bluetooth to the car).
+          sudo install -m 644 moderno/boot/openauto.ini /mnt/boot/crankshaft/openauto.ini
+          sudo sed -i 's/^FLIP_SCREEN=.*/FLIP_SCREEN=1/' /mnt/boot/crankshaft/crankshaft_env.sh
+          sudo sed -i '/^lcd_rotate=/d' /mnt/boot/config.txt && echo 'lcd_rotate=2' | sudo tee -a /mnt/boot/config.txt > /dev/null
+          grep -n 'FLIP_SCREEN' /mnt/boot/crankshaft/crankshaft_env.sh; grep -n 'lcd_rotate' /mnt/boot/config.txt
           ls -la /mnt/boot/crankshaft | head -40
           sudo umount /mnt/boot
           sudo umount /mnt/img
