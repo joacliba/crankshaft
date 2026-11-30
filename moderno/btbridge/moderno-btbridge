@@ -14,7 +14,8 @@ log() { logger -t btbridge "$*"; echo "btbridge: $*"; }
 hcitool cmd 0x3f 0x1c 0x01 0x02 0x00 0x01 0x01 > /dev/null 2>&1 || log "SCO routing command failed"
 if [ "$SORTIDA" = jack ]; then
     BRIDGE_NAME="" BRIDGE_MAC=""
-    amixer -q -c 0 cset numid=3 1 > /dev/null 2>&1 # bcm2835: analog jack, not HDMI
+    # old bcm2835 driver: one card, route control 3 = 1 picks the jack over HDMI
+    for c in 0 1 2; do amixer -q -c $c cset numid=3 1 > /dev/null 2>&1; done
 fi
 
 mac_by_name() {
@@ -75,10 +76,19 @@ while :; do
             cur_sink=""
         fi
     else
-        sink=$(pactl list short sinks | awk '$2 ~ /^alsa_output/ && $2 !~ /hdmi/ {print $2; exit}')
-        if [ -n "$sink" ] && [ "$sink" != "$cur_sink" ]; then
-            pactl set-default-sink "$sink" && log "output -> $sink"
-            cur_sink=$sink
+        # newer driver: separate "bcm2835 Headphones" (jack) and "bcm2835 HDMI" cards
+        sink=$(pactl list sinks | awk '/^Sink #/ {n=""} /^	Name: / {n=$2} /card_name = "bcm2835 Headphones"/ && n {print n; exit}')
+        [ -n "$sink" ] || sink=$(pactl list short sinks | awk '$2 ~ /^alsa_output/ && $2 !~ /hdmi/ {print $2; exit}')
+        if [ -n "$sink" ]; then
+            if [ "$sink" != "$cur_sink" ]; then
+                pactl set-default-sink "$sink" && log "output -> $sink"
+                cur_sink=$sink
+            fi
+            # streams opened before (phone music loopback, autoapp) stay where they began: move them
+            sidx=$(pactl list short sinks | awk -v s="$sink" '$2 == s {print $1}')
+            pactl list short sink-inputs | while read -r id on _; do
+                [ "$on" = "$sidx" ] || pactl move-sink-input "$id" "$sink"
+            done
         fi
     fi
 
