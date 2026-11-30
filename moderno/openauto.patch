@@ -1,5 +1,5 @@
 diff --git a/include/f1x/openauto/autoapp/App.hpp b/include/f1x/openauto/autoapp/App.hpp
-index 0af1e18..e09e861 100644
+index 0af1e18..39e7976 100644
 --- a/include/f1x/openauto/autoapp/App.hpp
 +++ b/include/f1x/openauto/autoapp/App.hpp
 @@ -46,6 +46,7 @@ public:
@@ -10,6 +10,14 @@ index 0af1e18..e09e861 100644
      void onAndroidAutoQuit() override;
      bool disableAutostartEntity = false;
  
+@@ -54,6 +55,7 @@ private:
+     void enumerateDevices();
+     void waitForDevice();
+     void aoapDeviceHandler(aasdk::usb::DeviceHandle deviceHandle);
++    bool claimPluggedAccessory();
+     void onUSBHubError(const aasdk::error::Error& error);
+ 
+     boost::asio::io_service& ioService_;
 diff --git a/include/f1x/openauto/autoapp/Projection/IVideoOutput.hpp b/include/f1x/openauto/autoapp/Projection/IVideoOutput.hpp
 index 0fdbe5b..64bee50 100644
 --- a/include/f1x/openauto/autoapp/Projection/IVideoOutput.hpp
@@ -139,7 +147,7 @@ index 24a8bfb..a0a7575 100644
      boost::asio::io_service::strand strand_;
      aasdk::channel::av::VideoServiceChannel::Pointer channel_;
 diff --git a/src/autoapp/App.cpp b/src/autoapp/App.cpp
-index b016ea2..a52891a 100644
+index b016ea2..48f476d 100644
 --- a/src/autoapp/App.cpp
 +++ b/src/autoapp/App.cpp
 @@ -218,7 +218,7 @@ void App::pause()
@@ -151,13 +159,13 @@ index b016ea2..a52891a 100644
      });
  }
  
-@@ -262,6 +262,15 @@ void App::onAndroidAutoQuit()
+@@ -262,10 +262,48 @@ void App::onAndroidAutoQuit()
              } catch (...) {
                  OPENAUTO_LOG(error) << "[App] onAndroidAutoQuit: exception caused by this->waitForDevice();";
              }
 +            // A phone still plugged in (already in accessory mode) never "arrives" again on the hub,
 +            // so query connected devices too, like the manual start does. Avoids unplug/replug.
-+            if (!disableAutostartEntity) {
++            if (!disableAutostartEntity && !this->claimPluggedAccessory()) {
 +                try {
 +                    this->enumerateDevices();
 +                } catch (...) {
@@ -167,6 +175,39 @@ index b016ea2..a52891a 100644
          }
      });
  }
+ 
++// Moderno: when the phone drops USB it comes back in accessory mode within a second, often before
++// the old session has ended; the hub ignores devices arriving while it is not armed, and the
++// accessory-mode query does not answer again, so the phone stayed unused until replugged.
++bool App::claimPluggedAccessory()
++{
++    aasdk::usb::DeviceListHandle list;
++    if(usbWrapper_.getDeviceList(list) < 0 || list == nullptr)
++    {
++        return false;
++    }
++    for(auto* device : *list)
++    {
++        libusb_device_descriptor descriptor;
++        if(usbWrapper_.getDeviceDescriptor(device, descriptor) != 0 || descriptor.idVendor != 0x18d1 ||
++           (descriptor.idProduct != 0x2d00 && descriptor.idProduct != 0x2d01))
++        {
++            continue;
++        }
++        aasdk::usb::DeviceHandle handle;
++        if(usbWrapper_.open(device, handle) == 0)
++        {
++            OPENAUTO_LOG(info) << "[App] Phone still plugged in accessory mode - reconnecting.";
++            this->aoapDeviceHandler(std::move(handle));
++            return androidAutoEntity_ != nullptr;
++        }
++    }
++    return false;
++}
++
+ void App::onUSBHubError(const aasdk::error::Error& error)
+ {
+     OPENAUTO_LOG(error) << "[App] usb hub error: " << error.what();
 diff --git a/src/autoapp/Projection/InputDevice.cpp b/src/autoapp/Projection/InputDevice.cpp
 index 8bf0e5a..7cbd80c 100644
 --- a/src/autoapp/Projection/InputDevice.cpp
