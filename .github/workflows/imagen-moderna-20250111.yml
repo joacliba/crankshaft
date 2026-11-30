@@ -156,6 +156,30 @@ jobs:
             sudo ln -sf /dev/null $R/etc/systemd/system/$u.service
           done
 
+          # Clock from the phone over ADB (USB debugging, same cable). The key is made here so the
+          # phone asks to authorise this Pi only once.
+          sudo cp /usr/bin/qemu-arm-static $R/usr/bin/
+          for d in proc sys dev dev/pts; do sudo mount --bind /$d $R/$d; done
+          sudo rm -f /tmp/resolv.img; sudo cp -a $R/etc/resolv.conf /tmp/resolv.img 2>/dev/null || true
+          sudo rm -f $R/etc/resolv.conf && sudo cp /etc/resolv.conf $R/etc/resolv.conf
+          sudo chroot $R bash -c 'set -e
+            rm -f /etc/apt/sources.list.d/*.list
+            echo "deb http://legacy.raspbian.org/raspbian buster main contrib non-free rpi" > /etc/apt/sources.list
+            echo "deb http://archive.raspberrypi.org/debian buster main" > /etc/apt/sources.list.d/raspi.list
+            apt-get -o Acquire::Check-Valid-Until=false update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends adb
+            apt-get clean && rm -rf /var/lib/apt/lists/*
+            mkdir -p /etc/moderno && HOME=/tmp adb keygen /etc/moderno/adbkey'
+          sudo rm -f $R/etc/resolv.conf; if [ -e /tmp/resolv.img ] || [ -L /tmp/resolv.img ]; then sudo cp -a /tmp/resolv.img $R/etc/resolv.conf; fi
+          for d in dev/pts dev sys proc; do sudo umount $R/$d; done
+          sudo rm -f $R/usr/bin/qemu-arm-static
+          ls -la $R/etc/moderno
+          sudo install -m 755 moderno/phonetime/moderno-phonetime $R/usr/local/bin/
+          sudo install -m 644 moderno/phonetime/moderno-phonetime.service $R/etc/systemd/system/
+          sudo install -d $R/etc/systemd/system/multi-user.target.wants
+          sudo ln -sf /etc/systemd/system/moderno-phonetime.service $R/etc/systemd/system/multi-user.target.wants/moderno-phonetime.service
+          df -h $R
+
           # Boot partition: no plymouth splash, new wallpapers.
           sudo mkdir -p /mnt/boot
           for p in "$LOOP"p*; do

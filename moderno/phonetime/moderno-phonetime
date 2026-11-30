@@ -1,0 +1,23 @@
+#!/bin/sh
+# The Pi has no clock battery: take the time from the phone over ADB, on the same USB cable
+# (USB debugging on). The key is baked into the image, so the phone asks to authorise it only once.
+export HOME=/tmp/adbhome ADB_VENDOR_KEYS=/etc/moderno/adbkey
+mkdir -p "$HOME"
+while :; do
+    if [ "$(adb get-state 2>/dev/null)" = device ]; then
+        t=$(adb shell date +%s 2>/dev/null | tr -d '\r')
+        case "$t" in
+            ''|*[!0-9]*) ;;
+            *)
+                if [ "$t" -gt 1735689600 ]; then
+                    date -u -s "@$t" > /dev/null
+                    echo "$t" > /tmp/clock_synced
+                    echo "moderno-phonetime: clock set from the phone: $(date)"
+                    adb kill-server
+                    exit 0
+                fi
+                ;;
+        esac
+    fi
+    sleep 10
+done

@@ -1,0 +1,11 @@
+[Unit]
+Description=Clock from the phone over ADB (USB debugging)
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/moderno-phonetime
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
