@@ -3,7 +3,7 @@
 # sends all sound to the car's Bluetooth receiver (SORTIDA=bt) or to its own jack (SORTIDA=jack),
 # and gives calls the USB microphone.
 CONF=/boot/crankshaft/btbridge.conf
-BRIDGE=0 SORTIDA=jack BRIDGE_NAME="" BRIDGE_MAC=""
+BRIDGE=0 SORTIDA=jack BT_NAME="" BRIDGE_NAME="" BRIDGE_MAC=""
 [ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
 [ "$BRIDGE" = 1 ] || exit 0
 SORTIDA=$(echo "$SORTIDA" | tr A-Z a-z)
@@ -35,8 +35,12 @@ find_mac() {
 
 paired_count() { bluetoothctl paired-devices 2>/dev/null | wc -l; }
 
-cur_sink="" cur_mic="" last_paired=$(paired_count)
+cur_sink="" cur_mic="" last_paired=$(paired_count) named=""
 while :; do
+    # Name the phone sees; retried until bluetoothd answers.
+    if [ -n "$BT_NAME" ] && [ -z "$named" ] && bluetoothctl system-alias "$BT_NAME" > /dev/null 2>&1; then
+        named=1; log "Bluetooth name -> $BT_NAME"
+    fi
     mac=$(find_mac)
     if [ -n "$mac" ] && ! bluetoothctl info "$mac" | grep -q "Connected: yes"; then
         if ! bluetoothctl info "$mac" | grep -q "Paired: yes"; then
