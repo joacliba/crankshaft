@@ -479,7 +479,7 @@ index 0d7ae56..99ad06e 100644
          promise_->reject(aasdk::error::Error());
      }
 diff --git a/src/autoapp/Service/SensorService.cpp b/src/autoapp/Service/SensorService.cpp
-index e4348a4..cda6075 100644
+index e4348a4..1a6662d 100644
 --- a/src/autoapp/Service/SensorService.cpp
 +++ b/src/autoapp/Service/SensorService.cpp
 @@ -21,6 +21,7 @@
@@ -501,22 +501,15 @@ index e4348a4..cda6075 100644
          this->sensorPolling();
  
          OPENAUTO_LOG(info) << "[SensorService] start.";
-@@ -104,7 +103,13 @@ void SensorService::fillFeatures(aasdk::proto::messages::ServiceDiscoveryRespons
+@@ -104,6 +103,7 @@ void SensorService::fillFeatures(aasdk::proto::messages::ServiceDiscoveryRespons
      auto* sensorChannel = channelDescriptor->mutable_sensor_channel();
      sensorChannel->add_sensors()->set_type(aasdk::proto::enums::SensorType::DRIVING_STATUS);
      sensorChannel->add_sensors()->set_type(aasdk::proto::enums::SensorType::LOCATION);
--    sensorChannel->add_sensors()->set_type(aasdk::proto::enums::SensorType::NIGHT_DATA);
-+    // Without a trusted clock the head unit cannot tell day from night: then NIGHT_DATA is not
-+    // offered at all and Android Auto uses the phone's own day/night (phone clock and location).
-+    if(is_file_exist("/boot/crankshaft/car_daynight") || is_file_exist("/tmp/clock_synced") ||
-+       is_file_exist("/run/systemd/timesync/synchronized"))
-+    {
-+        sensorChannel->add_sensors()->set_type(aasdk::proto::enums::SensorType::NIGHT_DATA);
-+    }
++    // Always offered: without it Android Auto stays in day mode (the phone does not decide).
+     sensorChannel->add_sensors()->set_type(aasdk::proto::enums::SensorType::NIGHT_DATA);
  }
  
- void SensorService::onChannelOpenRequest(const aasdk::proto::messages::ChannelOpenRequest& request)
-@@ -225,7 +230,7 @@ void SensorService::sensorPolling()
+@@ -225,7 +225,7 @@ void SensorService::sensorPolling()
  {
      if (!this->stopPolling) {
          strand_.dispatch([this, self = this->shared_from_this()]() {
@@ -525,7 +518,7 @@ index e4348a4..cda6075 100644
              if (this->previous != this->isNight && !this->firstRun) {
                  this->previous = this->isNight;
                  this->sendNightData();
-@@ -256,6 +261,46 @@ void SensorService::sensorPolling()
+@@ -256,6 +256,48 @@ void SensorService::sensorPolling()
      }
  }
  
@@ -547,17 +540,19 @@ index e4348a4..cda6075 100644
 +}
 +
 +// Moderno: night when the sun is down, using the clock taken from the phone (or from the network).
-+// With an untrusted clock it stays day. /boot/crankshaft/car_daynight restores Crankshaft's own
-+// schedule/sensor; /boot/crankshaft/location ("lat lon") overrides the default (Madrid).
++// With an untrusted clock it follows Crankshaft (moon button, RTC schedule). /boot/crankshaft/car_daynight
++// always uses Crankshaft's own schedule/sensor; /boot/crankshaft/location ("lat lon") overrides the default (Madrid).
 +bool SensorService::computeNight()
 +{
 +    if(is_file_exist("/boot/crankshaft/car_daynight"))
 +    {
 +        return is_file_exist("/tmp/night_mode_enabled");
 +    }
-+    if(!is_file_exist("/tmp/clock_synced") && !is_file_exist("/run/systemd/timesync/synchronized"))
++    // a DS3231 module shows up as /dev/rtc0 and keeps the real time with the Pi off
++    if(!is_file_exist("/tmp/clock_synced") && !is_file_exist("/run/systemd/timesync/synchronized") &&
++       !is_file_exist("/dev/rtc0"))
 +    {
-+        return false;
++        return is_file_exist("/tmp/night_mode_enabled");
 +    }
 +    double latitude = 40.42, longitude = -3.70;
 +    double lat = 0, lon = 0;
