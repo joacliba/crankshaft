@@ -6,6 +6,7 @@ CONF=/boot/crankshaft/btbridge.conf
 BRIDGE=0 SORTIDA=jack BRIDGE_NAME="" BRIDGE_MAC=""
 [ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
 [ "$BRIDGE" = 1 ] || exit 0
+SORTIDA=$(echo "$SORTIDA" | tr A-Z a-z)
 export PULSE_SERVER=unix:/var/run/pulse/native
 log() { logger -t btbridge "$*"; echo "btbridge: $*"; }
 
