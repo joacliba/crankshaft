@@ -1,8 +1,10 @@
 #!/bin/sh
 # The Pi has no clock battery: take the time from the phone over ADB, on the same USB cable
 # (USB debugging on). The key is baked into the image, so the phone asks to authorise it only once.
-export HOME=/tmp/adbhome ADB_VENDOR_KEYS=/etc/moderno/adbkey
-mkdir -p "$HOME"
+# It must be adb's own key in ~/.android: the phone is shown that one, and in /tmp it was new every boot.
+export HOME=/tmp/adbhome
+mkdir -p "$HOME/.android"
+cp /etc/moderno/adbkey /etc/moderno/adbkey.pub "$HOME/.android/"
 while :; do
     if [ "$(adb get-state 2>/dev/null)" = device ]; then
         t=$(adb shell date +%s 2>/dev/null | tr -d '\r')
