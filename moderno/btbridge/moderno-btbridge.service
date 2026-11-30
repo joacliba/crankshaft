@@ -1,0 +1,12 @@
+[Unit]
+Description=Bluetooth bridge: phone -> Pi -> car receiver (btbridge.conf)
+After=csng-bluetooth.service pulseaudio.service btautopair.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/moderno-btbridge
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

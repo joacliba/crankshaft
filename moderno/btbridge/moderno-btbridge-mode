@@ -1,0 +1,30 @@
+#!/bin/sh
+# Applies BRIDGE from /boot/crankshaft/btbridge.conf to Crankshaft's own Bluetooth switches before
+# they are read. The built-in radio is turned on/off in config.txt, which needs one reboot.
+CONF=/boot/crankshaft/btbridge.conf
+ENV=/boot/crankshaft/crankshaft_env.sh
+BRIDGE=0
+[ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
+[ "$BRIDGE" = 1 ] && want=1 || want=0
+
+reboot_needed=0
+if [ $want = 1 ] && grep -q '^dtoverlay=pi3-disable-bt' /boot/config.txt; then
+    reboot_needed=1
+elif [ $want = 0 ] && ! grep -q '^dtoverlay=pi3-disable-bt' /boot/config.txt; then
+    reboot_needed=1
+fi
+if [ $reboot_needed = 1 ] || ! grep -q "^ENABLE_BLUETOOTH=$want" "$ENV" || ! grep -q "^ENABLE_PAIRABLE=$want" "$ENV"; then
+    mount -o remount,rw /boot
+    sed -i "s/^ENABLE_BLUETOOTH=.*/ENABLE_BLUETOOTH=$want/; s/^ENABLE_PAIRABLE=.*/ENABLE_PAIRABLE=$want/" "$ENV"
+    if [ $want = 1 ]; then
+        sed -i 's/^dtoverlay=pi3-disable-bt/#dtoverlay=pi3-disable-bt/' /boot/config.txt
+    else
+        sed -i 's/^#dtoverlay=pi3-disable-bt/dtoverlay=pi3-disable-bt/' /boot/config.txt
+        grep -q '^dtoverlay=pi3-disable-bt' /boot/config.txt || echo 'dtoverlay=pi3-disable-bt' >> /boot/config.txt
+    fi
+    sync
+    mount -o remount,ro /boot
+    echo "btbridge: BRIDGE=$want applied"
+    [ $reboot_needed = 1 ] && systemctl --no-block reboot
+fi
+exit 0

@@ -1,0 +1,12 @@
+[Unit]
+Description=Bluetooth bridge on/off (btbridge.conf)
+After=local-fs.target
+Before=btrestore.service bluetooth.service hciuart.service csng-bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/moderno-btbridge-mode
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

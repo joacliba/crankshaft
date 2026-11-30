@@ -9,7 +9,7 @@ name: imagen-moderna-20250111
 
 on:
   push:
-    branches: [moderno-20250111]
+    branches: [moderno-20250111, pont-bluetooth]
   workflow_dispatch:
 
 env:
@@ -169,7 +169,9 @@ jobs:
             apt-get -o Acquire::Check-Valid-Until=false update
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends adb
             apt-get clean && rm -rf /var/lib/apt/lists/*
-            mkdir -p /etc/moderno && HOME=/tmp adb keygen /etc/moderno/adbkey'
+            mkdir -p /etc/moderno && HOME=/tmp adb keygen /etc/moderno/adbkey
+            # Bluetooth bridge test: services on; btbridge.conf decides if the radio is used.
+            systemctl enable hciuart bluetooth ofono'
           sudo rm -f $R/etc/resolv.conf; if [ -e /tmp/resolv.img ] || [ -L /tmp/resolv.img ]; then sudo cp -a /tmp/resolv.img $R/etc/resolv.conf; fi
           for d in dev/pts dev sys proc; do sudo umount $R/$d; done
           sudo rm -f $R/usr/bin/qemu-arm-static
@@ -178,6 +180,11 @@ jobs:
           sudo install -m 644 moderno/phonetime/moderno-phonetime.service $R/etc/systemd/system/
           sudo install -d $R/etc/systemd/system/multi-user.target.wants
           sudo ln -sf /etc/systemd/system/moderno-phonetime.service $R/etc/systemd/system/multi-user.target.wants/moderno-phonetime.service
+          for f in moderno-btbridge moderno-btbridge-mode; do
+            sudo install -m 755 moderno/btbridge/$f $R/usr/local/bin/
+            sudo install -m 644 moderno/btbridge/$f.service $R/etc/systemd/system/
+            sudo ln -sf /etc/systemd/system/$f.service $R/etc/systemd/system/multi-user.target.wants/$f.service
+          done
           df -h $R
 
           # Boot partition: no plymouth splash, new wallpapers.
@@ -202,6 +209,8 @@ jobs:
           # Owner's defaults: screen turned 180 degrees, DPI 120, music and call audio off in Android Auto
           # (they go over the phone's Bluetooth to the car).
           sudo install -m 644 moderno/boot/openauto.ini /mnt/boot/crankshaft/openauto.ini
+          # Bluetooth bridge switch (off by default), editable from a PC.
+          sudo install -m 644 moderno/btbridge/btbridge.conf /mnt/boot/crankshaft/btbridge.conf
           sudo sed -i 's/^FLIP_SCREEN=.*/FLIP_SCREEN=1/' /mnt/boot/crankshaft/crankshaft_env.sh
           sudo sed -i '/^lcd_rotate=/d' /mnt/boot/config.txt && echo 'lcd_rotate=2' | sudo tee -a /mnt/boot/config.txt > /dev/null
           grep -n 'FLIP_SCREEN' /mnt/boot/crankshaft/crankshaft_env.sh; grep -n 'lcd_rotate' /mnt/boot/config.txt

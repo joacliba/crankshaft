@@ -1,0 +1,76 @@
+#!/bin/bash
+# Bluetooth bridge (test): the phone connects to the Pi for music and hands-free calls; the Pi
+# sends all sound to the car's Bluetooth receiver and gives calls the USB microphone.
+CONF=/boot/crankshaft/btbridge.conf
+BRIDGE=0 BRIDGE_NAME="" BRIDGE_MAC=""
+[ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
+[ "$BRIDGE" = 1 ] || exit 0
+export PULSE_SERVER=unix:/var/run/pulse/native
+log() { logger -t btbridge "$*"; echo "btbridge: $*"; }
+
+# The BCM43438 sends call (SCO) audio to its PCM pins by default: route it over HCI for PulseAudio.
+hcitool cmd 0x3f 0x1c 0x01 0x02 0x00 0x01 0x01 > /dev/null 2>&1 || log "SCO routing command failed"
+
+mac_by_name() {
+    bluetoothctl devices | awk -v n="$BRIDGE_NAME" '{m=$2; $1=""; $2=""; sub(/^ +/, ""); if ($0 == n) {print m; exit}}'
+}
+
+find_mac() {
+    if [ -n "$BRIDGE_MAC" ]; then echo "$BRIDGE_MAC"; return; fi
+    [ -n "$BRIDGE_NAME" ] || return
+    local m
+    m=$(mac_by_name)
+    if [ -z "$m" ]; then
+        (echo 'scan on'; sleep 15; echo 'scan off'; echo quit) | bluetoothctl > /dev/null 2>&1
+        m=$(mac_by_name)
+    fi
+    echo "$m"
+}
+
+paired_count() { bluetoothctl paired-devices 2>/dev/null | wc -l; }
+
+cur_sink="" cur_mic="" last_paired=$(paired_count)
+while :; do
+    mac=$(find_mac)
+    if [ -n "$mac" ] && ! bluetoothctl info "$mac" | grep -q "Connected: yes"; then
+        if ! bluetoothctl info "$mac" | grep -q "Paired: yes"; then
+            log "pairing with the car receiver $mac"
+            (echo "pair $mac"; sleep 10; echo "trust $mac"; sleep 1; echo quit) | bluetoothctl > /dev/null 2>&1
+        fi
+        (echo "connect $mac"; sleep 8; echo quit) | bluetoothctl > /dev/null 2>&1
+    fi
+
+    # New pairings live in RAM: keep them on the boot partition like Crankshaft's settings do.
+    n=$(paired_count)
+    if [ "$n" != "$last_paired" ]; then
+        /usr/local/bin/crankshaft bluetooth save > /dev/null 2>&1 && log "pairings saved ($n)"
+        last_paired=$n
+    fi
+
+    # All sound to the car receiver: default sink, and anything still on the jack moves there.
+    if [ -n "$mac" ]; then
+        sink=$(pactl list short sinks | awk -v p="bluez_sink.${mac//:/_}" 'index($2, p) == 1 {print $2; exit}')
+        if [ -n "$sink" ]; then
+            if [ "$sink" != "$cur_sink" ]; then
+                pactl set-default-sink "$sink" && log "output -> $sink"
+                cur_sink=$sink
+            fi
+            jack=$(pactl list short sinks | awk '$2 ~ /^alsa_output/ {print $1}')
+            pactl list short sink-inputs | while read -r id sidx _; do
+                for j in $jack; do
+                    [ "$sidx" = "$j" ] && pactl move-sink-input "$id" "$sink"
+                done
+            done
+        else
+            cur_sink=""
+        fi
+    fi
+
+    # Calls take the USB microphone (module-bluetooth-policy loops the default source to the phone).
+    mic=$(pactl list short sources | awk '$2 ~ /^alsa_input\.usb/ {print $2; exit}')
+    if [ -n "$mic" ] && [ "$mic" != "$cur_mic" ]; then
+        pactl set-default-source "$mic" && log "microphone -> $mic"
+        cur_mic=$mic
+    fi
+    sleep 5
+done
