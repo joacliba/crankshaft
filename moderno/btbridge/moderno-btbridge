@@ -1,8 +1,9 @@
 #!/bin/bash
 # Bluetooth bridge (test): the phone connects to the Pi for music and hands-free calls; the Pi
-# sends all sound to the car's Bluetooth receiver and gives calls the USB microphone.
+# sends all sound to the car's Bluetooth receiver (SORTIDA=bt) or to its own jack (SORTIDA=jack),
+# and gives calls the USB microphone.
 CONF=/boot/crankshaft/btbridge.conf
-BRIDGE=0 BRIDGE_NAME="" BRIDGE_MAC=""
+BRIDGE=0 SORTIDA=jack BRIDGE_NAME="" BRIDGE_MAC=""
 [ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
 [ "$BRIDGE" = 1 ] || exit 0
 export PULSE_SERVER=unix:/var/run/pulse/native
@@ -10,6 +11,10 @@ log() { logger -t btbridge "$*"; echo "btbridge: $*"; }
 
 # The BCM43438 sends call (SCO) audio to its PCM pins by default: route it over HCI for PulseAudio.
 hcitool cmd 0x3f 0x1c 0x01 0x02 0x00 0x01 0x01 > /dev/null 2>&1 || log "SCO routing command failed"
+if [ "$SORTIDA" = jack ]; then
+    BRIDGE_NAME="" BRIDGE_MAC=""
+    amixer -q -c 0 cset numid=3 1 > /dev/null 2>&1 # bcm2835: analog jack, not HDMI
+fi
 
 mac_by_name() {
     bluetoothctl devices | awk -v n="$BRIDGE_NAME" '{m=$2; $1=""; $2=""; sub(/^ +/, ""); if ($0 == n) {print m; exit}}'
@@ -63,6 +68,12 @@ while :; do
             done
         else
             cur_sink=""
+        fi
+    else
+        sink=$(pactl list short sinks | awk '$2 ~ /^alsa_output/ && $2 !~ /hdmi/ {print $2; exit}')
+        if [ -n "$sink" ] && [ "$sink" != "$cur_sink" ]; then
+            pactl set-default-sink "$sink" && log "output -> $sink"
+            cur_sink=$sink
         fi
     fi
 
