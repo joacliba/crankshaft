@@ -20,8 +20,8 @@ report() {
             systemctl list-jobs --no-pager
         fi
         echo
-        echo "== btbridge / phonetime =="
-        journalctl -b -o short-monotonic -t btbridge -t moderno-phonetime --no-pager | tail -40
+        echo "== btbridge / phonetime / override =="
+        journalctl -b -o short-monotonic -t btbridge -t moderno-phonetime -t moderno-override --no-pager | tail -40
         echo
         echo "== openauto / splash / usbdetect =="
         journalctl -b -o short-monotonic -u openauto -u moderno-splash -u usbdetect -u usbrestore --no-pager | tail -60

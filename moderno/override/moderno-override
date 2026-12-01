@@ -1,0 +1,24 @@
+#!/bin/sh
+# Puts every file of the SD card's crankshaft\override\ folder over the same path in the system
+# (override\usr\local\bin\moderno-btbridge -> /usr/local/bin/moderno-btbridge), so scripts can be
+# changed by copying files to the SD card, without a new image. Delete the file to undo.
+# Only existing files are replaced (a bind mount needs a target, and / may be read-only).
+SRC=/boot/crankshaft/override
+COPY=/run/moderno-override
+[ -d "$SRC" ] || exit 0
+cd "$SRC" || exit 0
+find . -type f | while IFS= read -r f; do
+    dst="/${f#./}"
+    if [ ! -f "$dst" ]; then
+        logger -t moderno-override "skip $dst (does not exist in the system)"
+        continue
+    fi
+    # Copy to tmpfs first: /boot is FAT (no Unix modes, maybe noexec); keep the original's mode.
+    mkdir -p "$COPY$(dirname "$dst")"
+    cp "$f" "$COPY$dst" && chmod --reference="$dst" "$COPY$dst" && mount --bind "$COPY$dst" "$dst" \
+        && logger -t moderno-override "override $dst" \
+        || logger -t moderno-override "FAILED $dst"
+    case "$dst" in */systemd/*) touch "$COPY/.reload" ;; esac
+done
+[ -e "$COPY/.reload" ] && systemctl daemon-reload
+exit 0
