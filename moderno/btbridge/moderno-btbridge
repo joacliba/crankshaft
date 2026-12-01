@@ -3,15 +3,17 @@
 # sends all sound to the car's Bluetooth receiver (SORTIDA=bt) or to its own jack (SORTIDA=jack),
 # and gives calls the USB microphone.
 CONF=/boot/crankshaft/btbridge.conf
-BRIDGE=0 SORTIDA=jack WIFI=0 BT_NAME="" BRIDGE_NAME="" BRIDGE_MAC=""
+BRIDGE=0 SORTIDA=jack ADAPTADOR=intern LATENCIA=400 WIFI=0 BT_NAME="" BRIDGE_NAME="" BRIDGE_MAC=""
 [ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
 [ "$BRIDGE" = 1 ] || exit 0
-SORTIDA=$(echo "$SORTIDA" | tr A-Z a-z)
+SORTIDA=$(echo "$SORTIDA" | tr A-Z a-z) ADAPTADOR=$(echo "$ADAPTADOR" | tr A-Z a-z)
 export PULSE_SERVER=unix:/var/run/pulse/native
 log() { logger -t btbridge "$*"; echo "btbridge: $*"; }
 
 # The BCM43438 sends call (SCO) audio to its PCM pins by default: route it over HCI for PulseAudio.
-hcitool cmd 0x3f 0x1c 0x01 0x02 0x00 0x01 0x01 > /dev/null 2>&1 || log "SCO routing command failed"
+if [ "$ADAPTADOR" != usb ]; then
+    hcitool cmd 0x3f 0x1c 0x01 0x02 0x00 0x01 0x01 > /dev/null 2>&1 || log "SCO routing command failed"
+fi
 # BCM43438: Wi-Fi and Bluetooth share one radio; Wi-Fi activity breaks up A2DP audio
 [ "$WIFI" = 0 ] && rfkill block wifi && log "Wi-Fi off"
 if [ "$SORTIDA" = jack ]; then
@@ -38,7 +40,17 @@ find_mac() {
 
 paired_count() { bluetoothctl paired-devices 2>/dev/null | wc -l; }
 
-cur_sink="" cur_mic="" last_paired=$(paired_count) named=""
+# Paired phones (everything but the car receiver), and whether one is connected.
+phones() { bluetoothctl paired-devices 2>/dev/null | awk -v r="$mac" '$2 != r {print $2}'; }
+phone_connected() {
+    local d
+    for d in $(phones); do bluetoothctl info "$d" | grep -q "Connected: yes" && return 0; done
+    return 1
+}
+
+stamp=/tmp/btbridge.saved
+touch "$stamp"
+cur_sink="" cur_mic="" named="" tick=0
 while :; do
     # Name the phone sees; retried until bluetoothd answers.
     if [ -n "$BT_NAME" ] && [ -z "$named" ] && bluetoothctl system-alias "$BT_NAME" > /dev/null 2>&1; then
@@ -53,12 +65,37 @@ while :; do
         (echo "connect $mac"; sleep 8; echo quit) | bluetoothctl > /dev/null 2>&1
     fi
 
-    # New pairings live in RAM: keep them on the boot partition like Crankshaft's settings do.
-    n=$(paired_count)
-    if [ "$n" != "$last_paired" ]; then
-        /usr/local/bin/crankshaft bluetooth save > /dev/null 2>&1 && log "pairings saved ($n)"
-        last_paired=$n
+    # A paired phone must be trusted, or after a reboot bluetoothd turns its reconnection away.
+    for d in $(phones); do
+        bluetoothctl info "$d" | grep -q "Trusted: yes" || { bluetoothctl trust "$d" > /dev/null 2>&1 && log "trusted $d"; }
+    done
+
+    # Pairings live in RAM (/tmp/bluetooth): copy them to the boot partition whenever they change
+    # (link keys and trust are written after the pairing itself, so watch the files, not the count).
+    if find /tmp/bluetooth -type f ! -path '*/cache/*' -newer "$stamp" 2>/dev/null | grep -q .; then
+        touch "$stamp"
+        /usr/local/bin/crankshaft bluetooth save > /dev/null 2>&1 && log "pairings saved"
     fi
+
+    # After a reboot the phone does not always come back by itself: call it every 30 s.
+    if [ $((tick % 6)) = 0 ] && ! phone_connected; then
+        for d in $(phones); do
+            (echo "connect $d"; sleep 6; echo quit) | bluetoothctl > /dev/null 2>&1
+            phone_connected && { log "phone $d connected"; break; }
+        done
+    fi
+    tick=$((tick + 1))
+
+    # Music loopback from module-bluetooth-policy has a small buffer that underruns (micro-cuts):
+    # replace it with one that keeps LATENCIA ms. source_dont_move unloads it when the phone leaves.
+    pactl list short modules | awk -F'\t' '$2 == "module-loopback" && $3 ~ /a2dp_source/ && $3 !~ /latency_msec/ {print $1 "\t" $3}' |
+    while IFS=$'\t' read -r idx args; do
+        src=$(echo "$args" | tr -d '"' | grep -o 'source=bluez_source[^ ]*')
+        [ -n "$src" ] || continue
+        pactl unload-module "$idx"
+        pactl load-module module-loopback "$src" latency_msec="$LATENCIA" source_dont_move=true \
+            sink_input_properties=media.role=music > /dev/null && log "music buffer ${LATENCIA} ms ($src)"
+    done
 
     # All sound to the car receiver: default sink, and anything still on the jack moves there.
     if [ -n "$mac" ]; then
@@ -86,10 +123,13 @@ while :; do
                 pactl set-default-sink "$sink" && log "output -> $sink"
                 cur_sink=$sink
             fi
-            # streams opened before (phone music loopback, autoapp) stay where they began: move them
-            sidx=$(pactl list short sinks | awk -v s="$sink" '$2 == s {print $1}')
+            # streams opened before on HDMI stay there: move them. Only from other ALSA sinks: the
+            # call's microphone loopback plays into the phone (bluez_sink) and must stay there.
+            hdmi=$(pactl list short sinks | awk -v s="$sink" '$2 ~ /^alsa_output/ && $2 != s {print $1}')
             pactl list short sink-inputs | while read -r id on _; do
-                [ "$on" = "$sidx" ] || pactl move-sink-input "$id" "$sink"
+                for h in $hdmi; do
+                    [ "$on" = "$h" ] && pactl move-sink-input "$id" "$sink"
+                done
             done
         fi
     fi

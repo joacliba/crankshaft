@@ -3,20 +3,25 @@
 # they are read. The built-in radio is turned on/off in config.txt, which needs one reboot.
 CONF=/boot/crankshaft/btbridge.conf
 ENV=/boot/crankshaft/crankshaft_env.sh
-BRIDGE=0
+BRIDGE=0 ADAPTADOR=intern
 [ -f "$CONF" ] && eval "$(tr -d '\r' < "$CONF")"
 [ "$BRIDGE" = 1 ] && want=1 || want=0
+# A USB Bluetooth dongle replaces the built-in radio: that one stays off (config.txt overlay).
+[ $want = 1 ] && [ "$(echo "$ADAPTADOR" | tr A-Z a-z)" = usb ] && ext=1 || ext=0
+[ $want = 1 ] && [ $ext = 0 ] && radio=1 || radio=0
 
 reboot_needed=0
-if [ $want = 1 ] && grep -q '^dtoverlay=pi3-disable-bt' /boot/config.txt; then
+if [ $radio = 1 ] && grep -q '^dtoverlay=pi3-disable-bt' /boot/config.txt; then
     reboot_needed=1
-elif [ $want = 0 ] && ! grep -q '^dtoverlay=pi3-disable-bt' /boot/config.txt; then
+elif [ $radio = 0 ] && ! grep -q '^dtoverlay=pi3-disable-bt' /boot/config.txt; then
     reboot_needed=1
 fi
-if [ $reboot_needed = 1 ] || ! grep -q "^ENABLE_BLUETOOTH=$want" "$ENV" || ! grep -q "^ENABLE_PAIRABLE=$want" "$ENV"; then
+if [ $reboot_needed = 1 ] || ! grep -q "^ENABLE_BLUETOOTH=$want" "$ENV" || ! grep -q "^ENABLE_PAIRABLE=$want" "$ENV" || ! grep -q "^EXTERNAL_BLUETOOTH=$ext" "$ENV"; then
     mount -o remount,rw /boot
     sed -i "s/^ENABLE_BLUETOOTH=.*/ENABLE_BLUETOOTH=$want/; s/^ENABLE_PAIRABLE=.*/ENABLE_PAIRABLE=$want/" "$ENV"
-    if [ $want = 1 ]; then
+    if grep -q "^EXTERNAL_BLUETOOTH=" "$ENV"; then sed -i "s/^EXTERNAL_BLUETOOTH=.*/EXTERNAL_BLUETOOTH=$ext/" "$ENV"
+    else echo "EXTERNAL_BLUETOOTH=$ext" >> "$ENV"; fi
+    if [ $radio = 1 ]; then
         sed -i 's/^dtoverlay=pi3-disable-bt/#dtoverlay=pi3-disable-bt/' /boot/config.txt
     else
         sed -i 's/^#dtoverlay=pi3-disable-bt/dtoverlay=pi3-disable-bt/' /boot/config.txt
