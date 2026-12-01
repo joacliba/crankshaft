@@ -189,6 +189,13 @@ jobs:
           # soxr-hq resampling of the Bluetooth stream starves the Pi 3 CPU: audible crackles
           sudo sed -i 's/^resample-method.*/resample-method = speex-float-1/' $R/etc/pulse/daemon.conf
           grep -q '^resample-method' $R/etc/pulse/daemon.conf || echo 'resample-method = speex-float-1' | sudo tee -a $R/etc/pulse/daemon.conf
+          # Boot speed. Crankshaft marks the first start done only when OpenAuto exits cleanly, which never
+          # happens in a car (power is cut): every boot then waited 10 s for USB backups and re-resized all
+          # wallpapers with ImageMagick (~54 s of CPU while OpenAuto starts).
+          sudo touch $R/etc/cs_first_start_done $R/etc/cs_backup_restore_done
+          # No RTC: the clock jumps between 2022 and today, e2fsck sees times "in the future" and checks /
+          # on every boot (~11 s).
+          printf '[options]\nbroken_system_clock = 1\n' | sudo tee -a $R/etc/e2fsck.conf > /dev/null
           df -h $R
 
           # Boot partition: no plymouth splash, new wallpapers.
