@@ -152,7 +152,9 @@ jobs:
           sudo install -m 644 moderno/splash/moderno-splash.service $R/etc/systemd/system/
           sudo install -d $R/etc/systemd/system/sysinit.target.wants
           sudo ln -sf /etc/systemd/system/moderno-splash.service $R/etc/systemd/system/sysinit.target.wants/moderno-splash.service
-          for u in plymouth-start plymouth-read-write plymouth-quit plymouth-quit-wait; do
+          # keyboard-setup (3.6 s, holds up the whole boot) and console-setup (7.9 s) only set the console
+          # keymap and font: no keyboard, and the splash draws with its own font.
+          for u in plymouth-start plymouth-read-write plymouth-quit plymouth-quit-wait keyboard-setup console-setup; do
             sudo ln -sf /dev/null $R/etc/systemd/system/$u.service
           done
           # Crankshaft's scripts switch to tty3 to print status, which flashed the console over the
