@@ -1,22 +1,45 @@
 #!/bin/sh
 # Writes how long each boot step took to the SD card (crankshaft\arrencada.txt, readable from a PC),
-# to see what to trim from the boot.
+# to see what to trim from the boot. If the boot is stuck after 90 s it writes what it has (pending
+# jobs, OpenAuto and USB logs), then again once the boot ends.
 OUT=/boot/crankshaft/arrencada.txt
+
+report() {
+    {
+        date
+        echo "uptime: $(cut -d' ' -f1 /proc/uptime) s"
+        if systemd-analyze 2>/dev/null; then
+            echo
+            echo "== critical chain =="
+            systemd-analyze critical-chain
+            echo
+            echo "== slowest units =="
+            systemd-analyze blame | head -50
+        else
+            echo "BOOT NOT FINISHED - pending jobs:"
+            systemctl list-jobs --no-pager
+        fi
+        echo
+        echo "== btbridge / phonetime =="
+        journalctl -b -o short-monotonic -t btbridge -t moderno-phonetime --no-pager | tail -40
+        echo
+        echo "== openauto / splash / usbdetect =="
+        journalctl -b -o short-monotonic -u openauto -u moderno-splash -u usbdetect -u usbrestore --no-pager | tail -60
+        echo
+        echo "== openauto.log =="
+        tail -60 /tmp/openauto.log
+        echo
+        echo "== kernel usb =="
+        dmesg | grep -i usb | tail -40
+    } > /tmp/arrencada.txt 2>&1
+    mount -o remount,rw /boot && cp /tmp/arrencada.txt "$OUT" && sync
+    mount -o remount,ro /boot
+}
+
 # systemd-analyze only answers once every boot job has finished
+for i in $(seq 18); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
+report
+systemd-analyze > /dev/null 2>&1 && exit 0
 for i in $(seq 60); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
-{
-    date
-    systemd-analyze
-    echo
-    echo "== critical chain =="
-    systemd-analyze critical-chain
-    echo
-    echo "== slowest units =="
-    systemd-analyze blame | head -50
-    echo
-    echo "== btbridge / phonetime =="
-    journalctl -b -o short-monotonic -t btbridge -t moderno-phonetime --no-pager | tail -40
-} > /tmp/arrencada.txt 2>&1
-mount -o remount,rw /boot && cp /tmp/arrencada.txt "$OUT" && sync
-mount -o remount,ro /boot
+report
 exit 0
