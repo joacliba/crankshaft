@@ -1,13 +1,38 @@
 #!/bin/sh
 # Writes how long each boot step took to the SD card (crankshaft\arrencada.txt, readable from a PC),
-# to see what to trim from the boot. If the boot is stuck after 90 s it writes what it has (pending
-# jobs, OpenAuto and USB logs), then again once the boot ends.
+# to see what to trim from the boot. Until the boot ends it rewrites a short progress snapshot every
+# 10 s, so a hang, a reboot or a power cut still leaves the last state; then the full report.
 OUT=/boot/crankshaft/arrencada.txt
+
+save() {
+    # Only remount rw here: remounting ro mid-boot could break another script's write to /boot.
+    mount -o remount,rw /boot 2>/dev/null
+    cp /tmp/arrencada.txt "$OUT" && sync
+}
+
+progress() {
+    {
+        echo "BOOT IN PROGRESS (rewritten every 10 s) - $(date)"
+        echo "uptime: $(cut -d' ' -f1 /proc/uptime) s"
+        echo "throttled: $(vcgencmd get_throttled 2>&1)  (0x0 = ok; 0x50005 = under-voltage now and before)"
+        echo
+        echo "== pending jobs =="
+        systemctl list-jobs --no-pager | head -25
+        echo
+        echo "== last log lines =="
+        journalctl -b -o short-monotonic --no-pager -n 30
+        echo
+        echo "== kernel usb / voltage =="
+        dmesg | grep -iE 'usb|voltage|throttl' | tail -20
+    } > /tmp/arrencada.txt 2>&1
+    save
+}
 
 report() {
     {
         date
         echo "uptime: $(cut -d' ' -f1 /proc/uptime) s"
+        echo "throttled: $(vcgencmd get_throttled 2>&1)  (0x0 = ok; 0x50005 = under-voltage now and before)"
         if systemd-analyze 2>/dev/null; then
             echo
             echo "== critical chain =="
@@ -23,17 +48,24 @@ report() {
         echo "== btbridge / phonetime / override =="
         journalctl -b -o short-monotonic -t btbridge -t moderno-phonetime -t moderno-override --no-pager | tail -40
         echo
+        echo "== slow units =="
+        journalctl -b -o short-monotonic -u dhcpcd -u csng-bluetooth -u crankshaft -u regensshkeys -u hotspot-monitor --no-pager | tail -60
+        systemctl cat dhcpcd.service --no-pager 2>&1 | grep -E '^(#|Exec|After|Before|Type)'
+        echo
         echo "== openauto / splash / usbdetect =="
         journalctl -b -o short-monotonic -u openauto -u moderno-splash -u usbdetect -u usbrestore --no-pager | tail -60
         echo
         echo "== openauto.log =="
         tail -60 /tmp/openauto.log
         echo
-        echo "== kernel usb =="
-        dmesg | grep -i usb | tail -40
+        echo "== kernel usb / voltage =="
+        dmesg | grep -iE 'usb|voltage|throttl' | tail -40
+        echo
+        echo "== previous boot (only if the journal is kept on disk) =="
+        journalctl --list-boots --no-pager 2>&1 | tail -4
+        journalctl -b -1 -o short-monotonic --no-pager -n 80 2>&1
     } > /tmp/arrencada.txt 2>&1
-    mount -o remount,rw /boot && cp /tmp/arrencada.txt "$OUT" && sync
-    mount -o remount,ro /boot
+    save
 }
 
 # Keep the last 10 boots: arrencada.txt is the newest, arrencada-1.txt the one before, ... -9.
@@ -43,12 +75,13 @@ for n in 8 7 6 5 4 3 2 1; do
 done
 [ -f "$OUT" ] && mv -f "$OUT" /boot/crankshaft/arrencada-1.txt
 sync
-mount -o remount,ro /boot
 
 # systemd-analyze only answers once every boot job has finished
-for i in $(seq 18); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
+for i in $(seq 18); do systemd-analyze > /dev/null 2>&1 && break; progress; sleep 10; done
 report
-systemd-analyze > /dev/null 2>&1 && exit 0
-for i in $(seq 60); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
-report
+if ! systemd-analyze > /dev/null 2>&1; then
+    for i in $(seq 60); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
+    report
+fi
+mount -o remount,ro /boot
 exit 0
