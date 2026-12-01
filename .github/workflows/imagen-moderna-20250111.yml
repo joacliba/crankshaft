@@ -182,6 +182,11 @@ jobs:
           sudo install -m 644 moderno/phonetime/moderno-phonetime.service $R/etc/systemd/system/
           sudo install -d $R/etc/systemd/system/multi-user.target.wants
           sudo ln -sf /etc/systemd/system/moderno-phonetime.service $R/etc/systemd/system/multi-user.target.wants/moderno-phonetime.service
+          # crankshaft\override\ on the SD card: files there replace the system's at boot (no rebuild).
+          sudo install -m 755 moderno/override/moderno-override $R/usr/local/bin/
+          sudo install -m 644 moderno/override/moderno-override.service $R/etc/systemd/system/
+          sudo install -d $R/etc/systemd/system/sysinit.target.wants
+          sudo ln -sf /etc/systemd/system/moderno-override.service $R/etc/systemd/system/sysinit.target.wants/moderno-override.service
           # Boot speed. Crankshaft marks the first start done only when OpenAuto exits cleanly, which never
           # happens in a car (power is cut): every boot then waited 10 s for USB backups and re-resized all
           # wallpapers with ImageMagick (~54 s of CPU while OpenAuto starts).

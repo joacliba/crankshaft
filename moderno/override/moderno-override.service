@@ -1,0 +1,14 @@
+[Unit]
+Description=Files from the SD card's crankshaft/override/ over the system (no rebuild)
+DefaultDependencies=no
+RequiresMountsFor=/boot
+After=local-fs.target
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/moderno-override
+
+[Install]
+WantedBy=sysinit.target
