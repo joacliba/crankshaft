@@ -155,6 +155,10 @@ jobs:
           for u in plymouth-start plymouth-read-write plymouth-quit plymouth-quit-wait; do
             sudo ln -sf /dev/null $R/etc/systemd/system/$u.service
           done
+          # Crankshaft's scripts switch to tty3 to print status, which flashed the console over the
+          # splash for a second; only switch in debug or dev mode now.
+          sudo sed -i 's|^    chvt 3$|    { [ -f /tmp/usb_debug_mode ] \|\| [ -f /tmp/dev_mode_enabled ]; } \&\& chvt 3|' $R/opt/crankshaft/crankshaft_system_env.sh
+          test "$(grep -c '^    chvt 3$' $R/opt/crankshaft/crankshaft_system_env.sh)" = 0
 
           # Clock from the phone over ADB (USB debugging, same cable). The key is made here so the
           # phone asks to authorise this Pi only once.
