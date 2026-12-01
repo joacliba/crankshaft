@@ -74,7 +74,15 @@ for n in 8 7 6 5 4 3 2 1; do
     [ -f "/boot/crankshaft/arrencada-$n.txt" ] && mv -f "/boot/crankshaft/arrencada-$n.txt" "/boot/crankshaft/arrencada-$((n + 1)).txt"
 done
 [ -f "$OUT" ] && mv -f "$OUT" /boot/crankshaft/arrencada-1.txt
+# Whole journal (kernel included) streamed to the SD card for 5 min, flushed every 2 s: a freeze
+# still leaves everything up to its last 2 s. The boot before keeps its copy in arrencada-log-1.txt.
+LOG=/boot/crankshaft/arrencada-log.txt
+[ -f "$LOG" ] && mv -f "$LOG" /boot/crankshaft/arrencada-log-1.txt
 sync
+journalctl -b -f -o short-monotonic --no-pager > "$LOG" 2>&1 &
+JPID=$!
+( for i in $(seq 150); do sleep 2; sync "$LOG"; done ) &
+SPID=$!
 
 # systemd-analyze only answers once every boot job has finished
 for i in $(seq 18); do systemd-analyze > /dev/null 2>&1 && break; progress; sleep 10; done
@@ -83,5 +91,8 @@ if ! systemd-analyze > /dev/null 2>&1; then
     for i in $(seq 60); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
     report
 fi
+wait $SPID
+kill $JPID
+sync
 mount -o remount,ro /boot
 exit 0
