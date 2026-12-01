@@ -36,6 +36,15 @@ report() {
     mount -o remount,ro /boot
 }
 
+# Keep the last 10 boots: arrencada.txt is the newest, arrencada-1.txt the one before, ... -9.
+mount -o remount,rw /boot
+for n in 8 7 6 5 4 3 2 1; do
+    [ -f "/boot/crankshaft/arrencada-$n.txt" ] && mv -f "/boot/crankshaft/arrencada-$n.txt" "/boot/crankshaft/arrencada-$((n + 1)).txt"
+done
+[ -f "$OUT" ] && mv -f "$OUT" /boot/crankshaft/arrencada-1.txt
+sync
+mount -o remount,ro /boot
+
 # systemd-analyze only answers once every boot job has finished
 for i in $(seq 18); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
 report
