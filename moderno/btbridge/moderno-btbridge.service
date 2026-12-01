@@ -1,6 +1,6 @@
 [Unit]
 Description=Bluetooth bridge: phone -> Pi -> car receiver (btbridge.conf)
-After=csng-bluetooth.service pulseaudio.service btautopair.service
+After=bluetooth.service pulseaudio.service
 
 [Service]
 Type=simple

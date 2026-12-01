@@ -1,0 +1,22 @@
+#!/bin/sh
+# Writes how long each boot step took to the SD card (crankshaft\arrencada.txt, readable from a PC),
+# to see what to trim from the boot.
+OUT=/boot/crankshaft/arrencada.txt
+# systemd-analyze only answers once every boot job has finished
+for i in $(seq 60); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
+{
+    date
+    systemd-analyze
+    echo
+    echo "== critical chain =="
+    systemd-analyze critical-chain
+    echo
+    echo "== slowest units =="
+    systemd-analyze blame | head -50
+    echo
+    echo "== btbridge / phonetime =="
+    journalctl -b -o short-monotonic -t btbridge -t moderno-phonetime --no-pager | tail -40
+} > /tmp/arrencada.txt 2>&1
+mount -o remount,rw /boot && cp /tmp/arrencada.txt "$OUT" && sync
+mount -o remount,ro /boot
+exit 0

@@ -1,0 +1,9 @@
+[Unit]
+Description=Boot timing report to /boot/crankshaft/arrencada.txt
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/moderno-boottime
+
+[Install]
+WantedBy=multi-user.target

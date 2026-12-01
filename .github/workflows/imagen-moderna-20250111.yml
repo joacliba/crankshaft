@@ -180,9 +180,10 @@ jobs:
           sudo install -m 644 moderno/phonetime/moderno-phonetime.service $R/etc/systemd/system/
           sudo install -d $R/etc/systemd/system/multi-user.target.wants
           sudo ln -sf /etc/systemd/system/moderno-phonetime.service $R/etc/systemd/system/multi-user.target.wants/moderno-phonetime.service
-          for f in moderno-btbridge moderno-btbridge-mode; do
-            sudo install -m 755 moderno/btbridge/$f $R/usr/local/bin/
-            sudo install -m 644 moderno/btbridge/$f.service $R/etc/systemd/system/
+          for f in btbridge/moderno-btbridge btbridge/moderno-btbridge-mode boottime/moderno-boottime; do
+            sudo install -m 755 moderno/$f $R/usr/local/bin/
+            sudo install -m 644 moderno/$f.service $R/etc/systemd/system/
+            f=${f#*/}
             sudo ln -sf /etc/systemd/system/$f.service $R/etc/systemd/system/multi-user.target.wants/$f.service
           done
           # soxr-hq resampling of the Bluetooth stream starves the Pi 3 CPU: audible crackles
