@@ -82,9 +82,9 @@ OALOG=/boot/crankshaft/openauto-log.txt
 [ -f "$LOG" ] && mv -f "$LOG" /boot/crankshaft/arrencada-log-1.txt
 [ -f "$OALOG" ] && mv -f "$OALOG" /boot/crankshaft/openauto-log-1.txt
 sync
-# In its own unit without default dependencies: a shutdown does not stop it, so a shutdown that
-# gets stuck is logged too, until the very end.
-systemd-run --unit=moderno-log -p DefaultDependencies=no /bin/sh -c "
+# In its own unit, stopped at shutdown before /boot is unmounted (After=): a file left open kept
+# /boot busy and a power cut left the FAT dirty, so the next boot could not mount it.
+systemd-run --unit=moderno-log -p After=boot.mount /bin/sh -c "
     journalctl -b -f -o short-monotonic --no-pager > $LOG 2>&1 & j=\$!
     tail -n +1 -F /tmp/openauto.log > $OALOG 2>/dev/null & t=\$!
     for i in \$(seq 450); do sleep 2; sync $LOG $OALOG; done
