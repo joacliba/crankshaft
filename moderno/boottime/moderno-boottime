@@ -82,12 +82,13 @@ OALOG=/boot/crankshaft/openauto-log.txt
 [ -f "$LOG" ] && mv -f "$LOG" /boot/crankshaft/arrencada-log-1.txt
 [ -f "$OALOG" ] && mv -f "$OALOG" /boot/crankshaft/openauto-log-1.txt
 sync
-journalctl -b -f -o short-monotonic --no-pager > "$LOG" 2>&1 &
-JPID=$!
-tail -n +1 -F /tmp/openauto.log > "$OALOG" 2>/dev/null &
-TPID=$!
-( for i in $(seq 450); do sleep 2; sync "$LOG" "$OALOG"; done ) &
-SPID=$!
+# In its own unit without default dependencies: a shutdown does not stop it, so a shutdown that
+# gets stuck is logged too, until the very end.
+systemd-run --unit=moderno-log -p DefaultDependencies=no /bin/sh -c "
+    journalctl -b -f -o short-monotonic --no-pager > $LOG 2>&1 & j=\$!
+    tail -n +1 -F /tmp/openauto.log > $OALOG 2>/dev/null & t=\$!
+    for i in \$(seq 450); do sleep 2; sync $LOG $OALOG; done
+    kill \$j \$t; sync; mount -o remount,ro /boot"
 
 # systemd-analyze only answers once every boot job has finished
 for i in $(seq 18); do systemd-analyze > /dev/null 2>&1 && break; progress; sleep 10; done
@@ -96,8 +97,4 @@ if ! systemd-analyze > /dev/null 2>&1; then
     for i in $(seq 60); do systemd-analyze > /dev/null 2>&1 && break; sleep 5; done
     report
 fi
-wait $SPID
-kill $JPID $TPID
-sync
-mount -o remount,ro /boot
 exit 0
