@@ -1136,7 +1136,7 @@ index cb616f4..ea402c1 100644
      ui_->labelTestInProgress->hide();
  
 diff --git a/src/autoapp/autoapp.cpp b/src/autoapp/autoapp.cpp
-index b8fcfd0..12c1a78 100644
+index b8fcfd0..a2e110c 100644
 --- a/src/autoapp/autoapp.cpp
 +++ b/src/autoapp/autoapp.cpp
 @@ -19,6 +19,7 @@
@@ -1239,3 +1239,14 @@ index b8fcfd0..12c1a78 100644
      });
  
      QObject::connect(&mainWindow, &autoapp::ui::MainWindow::CloseAllDialogs, [&settingsWindow, &connectdialog, &updatedialog, &warningdialog]() {
+@@ -278,7 +283,9 @@ int main(int argc, char* argv[])
+         warningdialog.show();
+     }
+ 
+-    app->waitForUSBDevice();
++    // Moderno: with the phone plugged in at boot, Android Auto started before the dashboard had
++    // drawn itself and the screen kept the boot splash. Look for the phone once the dashboard is up.
++    QTimer::singleShot(2500, &mainWindow, [app]() { app->waitForUSBDevice(); });
+ 
+     auto result = qApplication.exec();
+ 
