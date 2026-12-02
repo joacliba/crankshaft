@@ -51,6 +51,9 @@ phone_connected() {
 # PulseAudio must be up before the phone connects, or music (A2DP) has nowhere to go.
 for i in $(seq 30); do pactl info > /dev/null 2>&1 && break; sleep 1; done
 bluetoothctl power on > /dev/null 2>&1
+# Nothing in Crankshaft answers pairing requests ("No agent available": a new phone fails to pair).
+# Accept them without a PIN; Crankshaft keeps the Pi pairable only for 120 s after boot.
+bt-agent -c NoInputNoOutput > /dev/null 2>&1 &
 
 stamp=/tmp/btbridge.saved
 touch "$stamp"
