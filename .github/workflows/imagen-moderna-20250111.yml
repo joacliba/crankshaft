@@ -196,6 +196,10 @@ jobs:
           # No RTC: the clock jumps between 2022 and today, e2fsck sees times "in the future" and checks /
           # on every boot (~11 s).
           printf '[options]\nbroken_system_clock = 1\n' | sudo tee -a $R/etc/e2fsck.conf > /dev/null
+          # Raspbian's drop-in makes dhcpcd wait for an IP (-w): with no network in the car that held
+          # network.target, and Crankshaft's Bluetooth service and pairing agent behind it, for 31 s.
+          # Without it dhcpcd goes to the background at once (-b, Crankshaft's own unit).
+          sudo rm -f $R/etc/systemd/system/dhcpcd.service.d/wait.conf
           # Crankshaft's watchdog reboots when the 1-min load stays over 2 (on 4 cores) for 30 s, which
           # Android Auto can reach. Keep the hardware watchdog for real freezes, drop the load check.
           sudo sed -i -E 's/^(max-load-[0-9]+)/#\1/' $R/etc/watchdog.conf
