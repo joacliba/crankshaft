@@ -239,9 +239,12 @@ int main(int argc, char **argv)
     uint32_t black = 0, dim = 0, bright = 0, rule = 0;
     fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
 
-    const time_t started = time(NULL);
+    /* monotonic: the phone sets the wall clock years forward during boot, which ended the splash */
+    struct timespec now, started;
+    clock_gettime(CLOCK_MONOTONIC, &started);
     while (running) {
-        if (time(NULL) - started > 150) break; /* safety net if the dashboard never comes up */
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (now.tv_sec - started.tv_sec > 150) break; /* safety net if the dashboard never comes up */
         if (++ticks >= 5) { /* about once a second */
             ticks = 0;
             if (!same_fb()) {

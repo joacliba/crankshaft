@@ -1,8 +1,16 @@
 diff --git a/include/f1x/openauto/autoapp/App.hpp b/include/f1x/openauto/autoapp/App.hpp
-index 0af1e18..39e7976 100644
+index 0af1e18..f4783aa 100644
 --- a/include/f1x/openauto/autoapp/App.hpp
 +++ b/include/f1x/openauto/autoapp/App.hpp
-@@ -46,6 +46,7 @@ public:
+@@ -18,6 +18,7 @@
+ 
+ #pragma once
+ 
++#include <boost/asio/deadline_timer.hpp>
+ #include <aasdk/USB/IUSBHub.hpp>
+ #include <aasdk/USB/IConnectedAccessoriesEnumerator.hpp>
+ #include <aasdk/USB/USBWrapper.hpp>
+@@ -46,6 +47,7 @@ public:
      void stop();
      void pause();
      void resume();
@@ -10,7 +18,7 @@ index 0af1e18..39e7976 100644
      void onAndroidAutoQuit() override;
      bool disableAutostartEntity = false;
  
-@@ -54,6 +55,7 @@ private:
+@@ -54,6 +56,7 @@ private:
      void enumerateDevices();
      void waitForDevice();
      void aoapDeviceHandler(aasdk::usb::DeviceHandle deviceHandle);
@@ -18,6 +26,15 @@ index 0af1e18..39e7976 100644
      void onUSBHubError(const aasdk::error::Error& error);
  
      boost::asio::io_service& ioService_;
+@@ -66,6 +69,8 @@ private:
+     aasdk::usb::IConnectedAccessoriesEnumerator::Pointer connectedAccessoriesEnumerator_;
+     service::IAndroidAutoEntity::Pointer androidAutoEntity_;
+     bool isStopped_;
++    boost::asio::deadline_timer claimRetryTimer_;
++    int claimRetries_ = 0;
+ 
+     void startServerSocket();
+ 
 diff --git a/include/f1x/openauto/autoapp/Projection/IVideoOutput.hpp b/include/f1x/openauto/autoapp/Projection/IVideoOutput.hpp
 index 0fdbe5b..64bee50 100644
 --- a/include/f1x/openauto/autoapp/Projection/IVideoOutput.hpp
@@ -147,10 +164,49 @@ index 24a8bfb..a0a7575 100644
      boost::asio::io_service::strand strand_;
      aasdk::channel::av::VideoServiceChannel::Pointer channel_;
 diff --git a/src/autoapp/App.cpp b/src/autoapp/App.cpp
-index b016ea2..48f476d 100644
+index b016ea2..59b9002 100644
 --- a/src/autoapp/App.cpp
 +++ b/src/autoapp/App.cpp
-@@ -218,7 +218,7 @@ void App::pause()
+@@ -40,6 +40,7 @@ App::App(boost::asio::io_service& ioService, aasdk::usb::USBWrapper& usbWrapper,
+     , connectedAccessoriesEnumerator_(std::move(connectedAccessoriesEnumerator))
+     , acceptor_(ioService, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), 5000 ))
+     , isStopped_(false)
++    , claimRetryTimer_(ioService_)
+ {
+ 
+ }
+@@ -159,6 +160,7 @@ void App::aoapDeviceHandler(aasdk::usb::DeviceHandle deviceHandle)
+             auto aoapDevice(aasdk::usb::AOAPDevice::create(usbWrapper_, ioService_, deviceHandle));
+             androidAutoEntity_ = androidAutoEntityFactory_.create(std::move(aoapDevice));
+             androidAutoEntity_->start(*this);
++            claimRetries_ = 0;
+         } else {
+             OPENAUTO_LOG(info) << "[App] Start Android Auto not allowed - skip.";
+         }
+@@ -169,6 +171,22 @@ void App::aoapDeviceHandler(aasdk::usb::DeviceHandle deviceHandle)
+ 
+         androidAutoEntity_.reset();
+         this->waitForDevice();
++
++        // Moderno: right after a session ends the old handle can still hold the phone's interface
++        // (LIBUSB_ERROR_BUSY), and a phone already in accessory mode never arrives on the hub
++        // again: retry claiming it for a few seconds instead of waiting for an unplug.
++        if(claimRetries_ < 5)
++        {
++            claimRetries_++;
++            claimRetryTimer_.expires_from_now(boost::posix_time::seconds(1));
++            claimRetryTimer_.async_wait(strand_.wrap([this, self = this->shared_from_this()](const boost::system::error_code& ec) {
++                if(!ec && androidAutoEntity_ == nullptr && !isStopped_)
++                {
++                    OPENAUTO_LOG(info) << "[App] Retrying the plugged phone (" << claimRetries_ << ").";
++                    this->claimPluggedAccessory();
++                }
++            }));
++        }
+     }
+ }
+ 
+@@ -218,7 +236,7 @@ void App::pause()
  {
      strand_.dispatch([this, self = this->shared_from_this()]() {
          OPENAUTO_LOG(info) << "[App] pause...";
@@ -159,7 +215,7 @@ index b016ea2..48f476d 100644
      });
  }
  
-@@ -262,10 +262,48 @@ void App::onAndroidAutoQuit()
+@@ -262,10 +280,48 @@ void App::onAndroidAutoQuit()
              } catch (...) {
                  OPENAUTO_LOG(error) << "[App] onAndroidAutoQuit: exception caused by this->waitForDevice();";
              }
