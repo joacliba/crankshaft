@@ -196,6 +196,10 @@ jobs:
           # No RTC: the clock jumps between 2022 and today, e2fsck sees times "in the future" and checks /
           # on every boot (~11 s).
           printf '[options]\nbroken_system_clock = 1\n' | sudo tee -a $R/etc/e2fsck.conf > /dev/null
+          # Crankshaft's watchdog reboots when the 1-min load stays over 2 (on 4 cores) for 30 s, which
+          # Android Auto can reach. Keep the hardware watchdog for real freezes, drop the load check.
+          sudo sed -i -E 's/^(max-load-[0-9]+)/#\1/' $R/etc/watchdog.conf
+          grep -n max-load $R/etc/watchdog.conf || true
           df -h $R
 
           # Boot partition: no plymouth splash, new wallpapers.
