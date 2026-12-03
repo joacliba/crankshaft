@@ -81,14 +81,23 @@ LOG=/boot/crankshaft/arrencada-log.txt
 OALOG=/boot/crankshaft/openauto-log.txt
 [ -f "$LOG" ] && mv -f "$LOG" /boot/crankshaft/arrencada-log-1.txt
 [ -f "$OALOG" ] && mv -f "$OALOG" /boot/crankshaft/openauto-log-1.txt
+AULOG=/boot/crankshaft/audio-log.txt
+[ -f "$AULOG" ] && mv -f "$AULOG" /boot/crankshaft/audio-log-1.txt
 sync
 # In its own unit, stopped at shutdown before /boot is unmounted (After=): a file left open kept
 # /boot busy and a power cut left the FAT dirty, so the next boot could not mount it.
 systemd-run --unit=moderno-log -p After=boot.mount /bin/sh -c "
     journalctl -b -f -o short-monotonic --no-pager > $LOG 2>&1 & j=\$!
     tail -n +1 -F /tmp/openauto.log > $OALOG 2>/dev/null & t=\$!
-    for i in \$(seq 450); do sleep 2; sync $LOG $OALOG; done
-    kill \$j \$t; sync; mount -o remount,ro /boot"
+    # Audio/Bluetooth state every 6 s (calls: which card profile, which mic stream, is the adapter
+    # still on the USB bus).
+    ( for i in \$(seq 150); do
+        { date +%T; export PULSE_SERVER=unix:/var/run/pulse/native
+          pactl list short cards; pactl list short sources; pactl list short source-outputs
+          pactl list short sink-inputs; hciconfig -a | head -12; lsusb -t | head -12; echo; } >> $AULOG 2>&1
+        sleep 6; done ) & a=\$!
+    for i in \$(seq 450); do sleep 2; sync $LOG $OALOG $AULOG; done
+    kill \$j \$t \$a; sync; mount -o remount,ro /boot"
 
 # systemd-analyze only answers once every boot job has finished
 for i in $(seq 18); do systemd-analyze > /dev/null 2>&1 && break; progress; sleep 10; done
